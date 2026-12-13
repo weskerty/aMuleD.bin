@@ -2,8 +2,9 @@ name: Build aMuleD Static
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 0 1 * *'
+  push:
+    branches: [android]
+    paths: ['.github/**', 'android/**']
 
 permissions:
   contents: write
@@ -17,27 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: armv7
-            platform: linux/arm/v7
-            runner: ubuntu-24.04
-            needs_qemu: true
-            arch_label: ARMv7
-          - arch: arm64
-            platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            needs_qemu: false
-            arch_label: ARM64
-          - arch: x86_64
-            platform: linux/amd64
-            runner: ubuntu-24.04
-            needs_qemu: false
-            arch_label: x86_64
-          - arch: x86
-            platform: linux/386
-            runner: ubuntu-24.04
-            needs_qemu: true
-            qemu_platforms: linux/386
-            arch_label: x86
           - arch: android-arm64
             platform: linux/arm64
             runner: ubuntu-24.04-arm
