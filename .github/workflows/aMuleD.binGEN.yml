@@ -38,6 +38,18 @@ jobs:
             needs_qemu: true
             qemu_platforms: linux/386
             arch_label: x86
+          - arch: android-arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            needs_qemu: false
+            arch_label: AndroidARM64
+            android: true
+          - arch: android-armv7
+            platform: linux/arm/v7
+            runner: ubuntu-24.04
+            needs_qemu: true
+            arch_label: AndroidARMv7
+            android: true
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout this repo
@@ -46,7 +58,20 @@ jobs:
           fetch-depth: 0
 
       - name: Clone amule-org/amule
-        run: git clone --depth=1 "${{ env.UPSTREAM_REPO }}" amule-src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=$(${{ matrix.android || false }} && gh api repos/amule-org/amule/releases/latest --jq .tag_name || true)
+          git clone --depth=1 ${ref:+--branch "$ref"} "${{ env.UPSTREAM_REPO }}" amule-src
+
+      - name: Add Android syscall fix
+        if: matrix.android
+        run: |
+          cp android/sigsys.c amule-src/
+          f=amule-src/packaging/linux/static/Dockerfile
+          sed -i -e 's|^RUN export PKG_CONFIG_PATH=|RUN cc -O2 -Wall -Werror -c sigsys.c -o /sigsys.o \&\& export PKG_CONFIG_PATH=|' \
+                 -e 's|-DCMAKE_EXE_LINKER_FLAGS="-static|-DCMAKE_EXE_LINKER_FLAGS="/sigsys.o -static|' "$f"
+          test "$(grep -c '/sigsys\.o' "$f")" = 2
 
       - name: Resolve upstream commit
         id: upstream
@@ -123,6 +148,10 @@ jobs:
 
       - name: Install into repo path
         run: |
+          if ${{ matrix.android || false }}; then
+            git fetch --depth=1 origin android
+            git checkout -f -B android FETCH_HEAD
+          fi
           mkdir -p bin/aMule
           cp out/amuled   "bin/aMule/aMuleD${{ matrix.arch_label }}.bin"
           cp out/amuleapi "bin/aMule/aMuleAPI${{ matrix.arch_label }}.bin"
@@ -132,6 +161,8 @@ jobs:
                    bin/aMule/aMuleCMD${{ matrix.arch_label }}.bin
 
       - name: Commit and push
+        env:
+          B: ${{ matrix.android && 'android' || github.ref_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -143,7 +174,7 @@ jobs:
           else
             git commit -m "Update aMule ${{ matrix.arch }} binaries (amule-org/amule@${{ steps.upstream.outputs.sha }})"
             for i in 1 2 3 4 5; do
-              git pull --rebase origin "${GITHUB_REF_NAME}" && git push && break
+              git pull --rebase origin "$B" && git push origin "HEAD:$B" && break
               sleep $((RANDOM % 10 + 1))
             done
           fi
